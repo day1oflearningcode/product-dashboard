@@ -9,16 +9,25 @@ export default function Home() {
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
+    const savedIds = JSON.parse(localStorage.getItem('savedUserIds')) || [];
+
     fetch('https://jsonplaceholder.typicode.com/users')
       .then((res) => res.json())
       .then((data) => {
         const newUsers = data.map((user) => ({
           ...user,
-          isSave: false,
+          isSave: savedIds.includes(user.id),
         }));
         setUsers(newUsers);
       });
   }, []);
+
+  useEffect(() => {
+    if (users.length > 0) {
+      const savedIds = users.filter((u) => u.isSave).map((u) => u.id);
+      localStorage.setItem('savedUserIds', JSON.stringify(savedIds));
+    }
+  }, [users]);
 
   function handleOpenModal() {
     setIsOpen((prev) => !prev);
