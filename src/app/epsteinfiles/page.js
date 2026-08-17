@@ -32,7 +32,6 @@ export default function Home() {
 
     return matchesPrice && matchesSearch;
   });
-//page add and subtract logic 
   const totalPages = Math.ceil(filteredProducts.length / itemsPerPage);
   const startIndex = (page - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
