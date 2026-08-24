@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { supabase } from "../../../lib/supabase/client";
+// import { supabase } from "../../../lib/supabase/client";
+import { useRouter } from 'next/navigation'; // Hook imported here
 
 export default function LoginPage() {
+  const router = useRouter(); 
+  
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [isSignUp, setIsSignUp] = useState(false);
@@ -15,7 +18,7 @@ export default function LoginPage() {
   const upperCase = /[A-Z]/.test(password);
   const lowerCase = /[a-z]/.test(password);
   const hasNumber = /[0-9]/.test(password);
-
+  
   const isPasswordStrong = lengthValid && upperCase && lowerCase && hasNumber;
 
   const getEmail = (name) => {
@@ -45,6 +48,17 @@ export default function LoginPage() {
     const email = getEmail(username);
 
     if (isSignUp) {
+      const { data: existingUser } = await supabase
+        .from("users")
+        .select("*")
+        .eq("email", email)
+        .maybeSingle();
+
+      if (existingUser) {
+        setError("This username is already registered.");
+        return;
+      }
+
       const { error: insertError } = await supabase
         .from("users")
         .insert([{ username, email, password }]);
@@ -67,8 +81,10 @@ export default function LoginPage() {
       if (selectError || !data) {
         setError("Invalid name or password.");
       } else {
-        setMessage("Login successful!");
-        window.location.href = "/";
+        setMessage("logged in successfully")
+        localStorage.setItem("username", data.username)
+     
+        router.push("/dashboard"); 
       }
     }
   };
@@ -150,4 +166,4 @@ export default function LoginPage() {
       </button>
     </div>
   );
-} 
+}

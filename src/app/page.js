@@ -1,331 +1,219 @@
 "use client";
 
 import { useEffect, useState } from "react";
-
+import Link from "next/link";
+import { supabase } from "../../lib/supabase/client";
 
 export default function StoreCatalog() {
-  const [product, setProduct] = useState({
-    name: "",
-    price: "",
-    quantity: "",
-    imageUrl: "",
-  });
+  const [name, setName] = useState("");
+  const [price, setPrice] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [uploading, setUploading] = useState(false);
 
-  const [productsList, setProductsList] = useState([]);
-  const [cart, setCart] = useState([]);
+  const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [dbError, setDbError] = useState(null);
 
   useEffect(() => {
     async function fetchProducts() {
       setLoading(true);
-      setDbError(null);
 
       const { data, error } = await supabase.from("products").select("*");
 
       if (error) {
-        console.error("Error fetching products:", error);
-        setDbError(error.message);
-      } else if (data) {
-        setProductsList(data);
+        alert("Could not load products: " + error.message);
+      } else {
+        setProducts(data || []);
       }
+
       setLoading(false);
     }
 
     fetchProducts();
   }, []);
 
-  const handleAdd = async () => {
-    if (!product.name || !product.price) {
-      alert("Please provide at least a product name and price.");
+  const handleImageUpload = async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    setUploading(true);
+
+    const fileName = `${Date.now()}-${file.name}`;
+
+    // 1. Upload to storage bucket named "bucket"
+    const { data, error } = await supabase.storage
+      .from("bucket")
+      .upload(fileName, file);
+
+    if (error) {
+      alert("Image upload failed: " + error.message);
+      setUploading(false);
       return;
     }
 
-    setIsSubmitting(true);
+    // 2. Retrieve public URL from the correct bucket name ("bucket")
+    const { data: publicData } = supabase.storage
+      .from("bucket")
+      .getPublicUrl(data.path);
 
-    const newProductPayload = {
-      name: product.name,
-      price: Number(product.price),
-      quantity: Number(product.quantity || 0),
-      image_url: product.imageUrl || null,
+    setImageUrl(publicData.publicUrl);
+    setUploading(false);
+  };
+
+  const handleAddProduct = async (event) => {
+    event.preventDefault();
+
+    if (!name || !price) {
+      alert("Please fill out both Name and Price.");
+      return;
+    }
+
+    const newProduct = {
+      name: name,
+      price: Number(price),
+      quantity: Number(quantity) || 0,
+      image_url: imageUrl || "https://placehold.co/150",
     };
 
+    // 3. Insert into the database table "products" (not "bucket")
     const { data, error } = await supabase
       .from("products")
-      .insert([newProductPayload])
+      .insert([newProduct])
       .select();
 
     if (error) {
-      console.error("Full Supabase Insert Error:", error);
-      alert(
-        `Failed to save product: ${error.message}\n\n` +
-        `Tip: Verify column names in Supabase match '${Object.keys(newProductPayload).join(", ")}'`
-      );
+      alert("Failed to save product: " + error.message);
     } else if (data) {
-      setProductsList((prevList) => [...prevList, ...data]);
-      setProduct({ name: "", price: "", quantity: "", imageUrl: "" });
-      alert("Product saved successfully!");
+      setProducts([...products, data[0]]);
+
+      setName("");
+      setPrice("");
+      setQuantity("");
+      setImageUrl("");
+      alert("Product successfully added!");
     }
-
-    setIsSubmitting(false);
   };
-
-  const handleAddToCart = async (itemToAdd) => {
-    if (itemToAdd.quantity <= 0) return;
-
-    const newStock = itemToAdd.quantity - 1;
-
-    const { error } = await supabase
-      .from("products")
-      .update({ quantity: newStock })
-      .eq("id", itemToAdd.id);
-
-    if (error) {
-      console.error("Error updating stock in database:", error);
-      alert(`Failed to update stock: ${error.message}`);
-      return;
-    }
-
-    setProductsList((prevList) =>
-      prevList.map((item) =>
-        item.id === itemToAdd.id ? { ...item, quantity: newStock } : item
-      )
-    );
-
-    setCart((prevCart) => {
-      const existingItem = prevCart.find((item) => item.id === itemToAdd.id);
-      if (existingItem) {
-        return prevCart.map((item) =>
-          item.id === itemToAdd.id
-            ? { ...item, cartQuantity: item.cartQuantity + 1 }
-            : item
-        );
-      }
-      return [...prevCart, { ...itemToAdd, cartQuantity: 1 }];
-    });
-  };
-
-  const handleChange = (event) => {
-    const { name, value } = event.target;
-    setProduct((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  };
-
-  const cartTotal = cart.reduce(
-    (sum, item) => sum + item.price * item.cartQuantity,
-    0
-  );
 
   return (
-    <div
-      style={{
-        maxWidth: "1000px",
-        margin: "0 auto",
-        padding: "20px",
-        fontFamily: "sans-serif",
-      }}
-    >
+    <div style={{ maxWidth: "800px", margin: "0 auto", padding: "20px", fontFamily: "sans-serif" }}>
       <h1>Store Catalog</h1>
 
-      <div
+      <form
+        onSubmit={handleAddProduct}
         style={{
-          display: "grid",
-          gap: "12px",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-          alignItems: "end",
-          marginBottom: "24px",
-          backgroundColor: "#f9f9f9",
+          display: "flex",
+          flexDirection: "column",
+          gap: "10px",
+          backgroundColor: "#f4f4f4",
           padding: "16px",
           borderRadius: "8px",
-          border: "1px solid #eee",
+          marginBottom: "30px",
         }}
       >
-        <div>
-          <label style={{ fontSize: "12px", fontWeight: "bold" }}>Image URL</label>
-          <input
-            type="text"
-            name="imageUrl"
-            placeholder="https://..."
-            value={product.imageUrl}
-            onChange={handleChange}
-            style={{ padding: "8px", width: "100%", border: "1px solid #ccc", borderRadius: "4px" }}
-          />
-        </div>
+        <h3>Add New Product</h3>
 
-        <div>
-          <label style={{ fontSize: "12px", fontWeight: "bold" }}>Product Name *</label>
-          <input
-            type="text"
-            name="name"
-            placeholder="Item name"
-            value={product.name}
-            onChange={handleChange}
-            style={{ padding: "8px", width: "100%", border: "1px solid #ccc", borderRadius: "4px" }}
-          />
-        </div>
+        <input
+          type="text"
+          placeholder="Product Name *"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          style={{ padding: "8px" }}
+        />
 
-        <div>
-          <label style={{ fontSize: "12px", fontWeight: "bold" }}>Price ($) *</label>
-          <input
-            type="number"
-            name="price"
-            placeholder="0.00"
-            value={product.price}
-            onChange={handleChange}
-            style={{ padding: "8px", width: "100%", border: "1px solid #ccc", borderRadius: "4px" }}
-          />
-        </div>
+        <input
+          type="number"
+          placeholder="Price ($) *"
+          value={price}
+          onChange={(e) => setPrice(e.target.value)}
+          style={{ padding: "8px" }}
+        />
 
-        <div>
-          <label style={{ fontSize: "12px", fontWeight: "bold" }}>Quantity</label>
-          <input
-            type="number"
-            name="quantity"
-            placeholder="Stock count"
-            value={product.quantity}
-            onChange={handleChange}
-            style={{ padding: "8px", width: "100%", border: "1px solid #ccc", borderRadius: "4px" }}
-          />
-        </div>
+        <input
+          type="number"
+          placeholder="Quantity"
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
+          style={{ padding: "8px" }}
+        />
+
+        <label style={{ fontSize: "14px", fontWeight: "bold" }}>
+          Upload Product Image:
+        </label>
+        <input
+          type="file"
+          accept="image/*"
+          onChange={handleImageUpload}
+          style={{ padding: "8px" }}
+        />
+
+        <input
+          type="text"
+          placeholder="Or paste an image URL (https://...)"
+          value={imageUrl}
+          onChange={(e) => setImageUrl(e.target.value)}
+          style={{ padding: "8px" }}
+        />
 
         <button
-          onClick={handleAdd}
-          disabled={isSubmitting}
+          type="submit"
+          disabled={uploading}
           style={{
             padding: "10px",
-            backgroundColor: isSubmitting ? "#ccc" : "#0070f3",
+            backgroundColor: uploading ? "#999" : "#0070f3",
             color: "white",
             border: "none",
             borderRadius: "4px",
-            cursor: isSubmitting ? "not-allowed" : "pointer",
+            cursor: uploading ? "not-allowed" : "pointer",
             fontWeight: "bold",
           }}
         >
-          {isSubmitting ? "Saving..." : "Add Product"}
+          {uploading ? "Uploading Image..." : "Add Product"}
         </button>
-      </div>
+      </form>
 
-      <h2>Store Items</h2>
-
-      {dbError && (
-        <div style={{ color: "red", padding: "10px", border: "1px solid red", borderRadius: "4px", marginBottom: "16px" }}>
-          Database Connection Error: {dbError}
-        </div>
-      )}
+      <h2>Products</h2>
 
       {loading ? (
-        <p>Loading products from Supabase...</p>
-      ) : productsList.length === 0 ? (
-        <p style={{ color: "#666" }}>No products found in database.</p>
+        <p>Loading products...</p>
+      ) : products.length === 0 ? (
+        <p>No products available.</p>
       ) : (
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-            gap: "20px",
+            gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
+            gap: "16px",
           }}
         >
-          {productsList.map((item) => (
+          {products.map((item) => (
             <div
               key={item.id}
               style={{
-                border: "1px solid #e0e0e0",
+                border: "1px solid #ccc",
                 borderRadius: "8px",
-                padding: "16px",
-                boxShadow: "0 2px 5px rgba(0,0,0,0.05)",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
+                padding: "12px",
+                textAlign: "center",
               }}
             >
-              <div
-                style={{
-                  height: "150px",
-                  backgroundColor: "#f9f9f9",
-                  borderRadius: "4px",
-                  overflow: "hidden",
-                  marginBottom: "12px",
-                }}
-              >
+              <Link href={`/products/${item.id}`} style={{ textDecoration: "none", color: "black" }}>
                 <img
-                  src={
-                    item.image_url ||
-                    item.imageUrl ||
-                    "https://via.placeholder.com/150"
-                  }
+                  src={item.image_url || "https://placehold.co/150"}
                   alt={item.name}
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  style={{ width: "100%", height: "140px", objectFit: "cover", borderRadius: "4px" }}
                 />
-              </div>
-              <div>
-                <h4 style={{ margin: "0 0 8px 0", fontSize: "16px" }}>
-                  {item.name}
-                </h4>
-                <p style={{ margin: "4px 0", fontWeight: "bold", color: "#2e7d32" }}>
-                  ${Number(item.price || 0).toFixed(2)}
-                </p>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <p style={{ margin: "4px 0", fontSize: "12px", color: "#666" }}>
-                    Stock: {item.quantity || 0} units
-                  </p>
-                  <button
-                    onClick={() => handleAddToCart(item)}
-                    disabled={item.quantity <= 0}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      fontSize: "20px",
-                      cursor: item.quantity <= 0 ? "not-allowed" : "pointer",
-                      opacity: item.quantity <= 0 ? 0.3 : 1,
-                    }}
-                  >
-                    🛒
-                  </button>
-                </div>
-              </div>
+                <h4 style={{ margin: "10px 0 5px 0" }}>{item.name}</h4>
+              </Link>
+
+              <p style={{ fontWeight: "bold", color: "#2e7d32", margin: "5px 0" }}>
+                ${Number(item.price || 0).toFixed(2)}
+              </p>
+              <p style={{ fontSize: "12px", color: "#666", margin: "0" }}>
+                In Stock: {item.quantity || 0}
+              </p>
             </div>
           ))}
         </div>
       )}
-
-      {/* Cart Summary */}
-      <div
-        style={{
-          marginTop: "40px",
-          padding: "20px",
-          border: "1px solid #e0e0e0",
-          borderRadius: "8px",
-          backgroundColor: "#fafafa",
-        }}
-      >
-        <h2>Shopping Cart 🛒</h2>
-        {cart.length === 0 ? (
-          <p style={{ color: "#666" }}>Your cart is empty.</p>
-        ) : (
-          <>
-            <ul style={{ paddingLeft: "20px" }}>
-              {cart.map((cartItem) => (
-                <li key={cartItem.id} style={{ marginBottom: "8px" }}>
-                  <strong>{cartItem.name}</strong> — {cartItem.cartQuantity} x ${Number(cartItem.price).toFixed(2)} = $
-                  {(cartItem.price * cartItem.cartQuantity).toFixed(2)}
-                </li>
-              ))}
-            </ul>
-            <h3 style={{ marginTop: "16px", color: "#0070f3" }}>
-              Total: ${cartTotal.toFixed(2)}
-            </h3>
-          </>
-        )}
-      </div>
     </div>
   );
 }
